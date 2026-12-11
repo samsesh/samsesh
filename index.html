@@ -537,6 +537,7 @@ async function resolveMyIP(){
     myIP=ip;
     store.set('lastIP',ip);
     setPrompt();               /* prompt + tab title now show the real ip */
+    document.querySelectorAll('.vip').forEach(e=>{ e.textContent=ip; });
   }
 }
 
@@ -960,7 +961,29 @@ function submit(){
 }
 
 /* ── login — name only, no password. we trust you. ──────────────────── */
+function visitorCard(){
+  const nav=navigator, tz=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){return '?'}})();
+  const row=(k,v)=>line(`  <span class="dim">${k.padEnd(10)}</span> ${v}`);
+  line('');
+  line('Welcome to <span class="bright">samsesh.net</span> — Sam Sesh · DevSecOps &amp; Cybersecurity Researcher','');
+  line('This box is a Linux-style terminal. Log in with any name — no password.','dim');
+  line('');
+  line('what this site can already see about you (all local, nothing is sent anywhere):','dim');
+  row('ip',`<span class="vip">${esc(isIP(myIP)?myIP:'resolving…')}</span>`);
+  row('browser',esc((nav.userAgent.match(/(Edg|Chrome|Firefox|Safari|OPR)\/[\d.]+/)||[nav.vendor||'unknown'])[0]));
+  row('platform',esc(nav.userAgentData&&nav.userAgentData.platform||nav.platform||'unknown'));
+  row('language',esc(nav.language||'?'));
+  row('timezone',esc(tz));
+  row('screen',`${screen.width}x${screen.height} @${window.devicePixelRatio||1}x`);
+  row('cpu cores',esc(String(nav.hardwareConcurrency||'?')));
+  row('online',nav.onLine?'yes':'no');
+  line('');
+  line('after login try: <span data-cmd="matrix" class="bright">matrix</span> · <span data-cmd="hack" class="bright">hack</span> · <span data-cmd="top" class="bright">top</span> · <span data-cmd="cowsay hello" class="bright">cowsay</span> · <span data-cmd="fortune" class="bright">fortune</span> · <span data-cmd="ping samsesh.net" class="bright">ping</span> · <span data-cmd="cal" class="bright">cal</span> · <span data-cmd="info" class="bright">info</span>','dim');
+  line('');
+}
+let cardShown=false;
 function startLogin(){
+  if(!cardShown){ cardShown=true; visitorCard(); }
   MODE={type:'login', name:'', label:'samsesh login: '};
   setPrompt();
 }
@@ -1451,6 +1474,105 @@ function cmdSound(a){
   line(sndOn ? 'sound: on — every keypress, subtly (stored)' : 'sound: off — the quiet professional','dim');
 }
 
+
+/* ── fun linux toys ──────────────────────────────────────────────────── */
+const FORTUNES=[
+  "There is no patch for human stupidity — but there is a firewall rule.",
+  "It works on my machine. Ship the machine.",
+  "Real hackers read the man page. Legends read the source.",
+  "sudo make me a sandwich.",
+  "Security is a process, not a product. Also not a post-it note.",
+  "The cloud is just someone else's computer with better marketing.",
+  "A good shell history is a diary nobody should read.",
+  "Never trust user input. Especially yours at 3 a.m.",
+];
+const rnd = n => Math.floor(Math.random()*n);
+function cmdCowsay(a,raw){
+  const t=(raw||'moo').slice(0,Math.max(10,COLS-8)), bar='-'.repeat(t.length+2);
+  [' '+'_'.repeat(t.length+2),`< ${esc(t)} >`,' '+bar,
+   '        \\   ^__^','         \\  (oo)\\_______','            (__)\\       )\\/\\',
+   '                ||----w |','                ||     ||'].forEach(l=>line(l.startsWith('<')?l:esc(l).replace(/&amp;/g,'&')));
+}
+async function cmdMatrix(){
+  if(busy) return;
+  setBusy(true);
+  line("matrix: wake up, "+esc(USER)+"... (Ctrl+C or any key to stop)",'dim');
+  const chars='ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾅﾆﾇﾈﾉ0123456789ABCDEF$#%&';
+  const w=Math.min(COLS,80), cols=new Array(w).fill(0).map(()=>Math.random()<.5?-1:0);
+  for(let f=0;f<45 && !skipFlag;f++){
+    let r='';
+    for(let i=0;i<w;i++){
+      if(cols[i]<=0 && Math.random()<.06) cols[i]=4+rnd(8);
+      r+= cols[i]>0 ? chars[rnd(chars.length)] : ' ';
+      if(cols[i]>0) cols[i]--;
+    }
+    line(esc(r),'matrix'); await sleep(55);
+  }
+  line('Knock, knock, '+esc(USER)+'.','dim');
+  setBusy(false); skipFlag=false;
+}
+async function cmdHack(a){
+  if(busy) return;
+  const target=esc((a[0]||'target.local').slice(0,40));
+  setBusy(true);
+  const steps=[
+    `[*] resolving ${target}`,`[*] port scan: 22 80 443 31337 open`,`[*] fingerprinting services`,
+    `[*] bypassing firewall ........ <span class="bright">done</span>`,
+    `[*] injecting payload ......... <span class="bright">done</span>`,
+    `[*] escalating privileges ..... <span class="bright">uid=0(root)</span>`,
+    `[*] downloading /etc/shadow ... 100%`,
+    `[!] just kidding — this is a movie prop. no packets were sent. stay legal.`];
+  for(const st of steps){ if(skipFlag) break; line(st); await sleep(450); }
+  setBusy(false); skipFlag=false;
+}
+async function cmdPing(a){
+  if(busy) return;
+  const h=esc((a[0]||'samsesh.net').slice(0,60));
+  setBusy(true);
+  line(`PING ${h} 56(84) bytes of data. (simulated — browsers can't send ICMP)`,'dim');
+  const t=[];
+  for(let i=1;i<=4 && !skipFlag;i++){
+    const ms=(8+Math.random()*30).toFixed(1); t.push(+ms);
+    line(`64 bytes from ${h}: icmp_seq=${i} ttl=57 time=${ms} ms`); await sleep(700);
+  }
+  if(t.length) line(`--- ${h} ping statistics ---\n${t.length} packets transmitted, ${t.length} received, 0% packet loss, avg ${(t.reduce((x,y)=>x+y,0)/t.length).toFixed(1)} ms`.replace(/\n/g,'<br>'),'dim');
+  setBusy(false); skipFlag=false;
+}
+function cmdTop(){
+  const up=Math.floor((Date.now()-T0)/1000), mem=navigator.deviceMemory||8;
+  line(`top - ${new Date().toTimeString().slice(0,8)} up ${Math.floor(up/60)} min, 1 user, load average: ${(Math.random()*.5).toFixed(2)}, 0.03, 0.01`);
+  line(`Tasks:  5 total,  1 running,  4 sleeping | %Cpu(s): ${(Math.random()*6).toFixed(1)} us | MiB Mem: ${mem*1024} total`,'dim');
+  line('<span class="bright">  PID USER      %CPU %MEM COMMAND</span>');
+  [[1,'root',0.0,0.1,'systemd'],[42,'root',0.3,0.4,'sshd'],[1337,USER,(Math.random()*5).toFixed(1),1.2,'browser-tab'],
+   [1338,USER,0.1,0.2,'bash'],[1999,'root',0.0,0.0,'samsesh-httpd']]
+   .forEach(r=>line(`${String(r[0]).padStart(5)} ${String(r[1]).padEnd(9).slice(0,9)} ${String(r[2]).padStart(4)} ${String(r[3]).padStart(4)} ${r[4]}`));
+}
+function cmdPs(){
+  line('<span class="bright">  PID TTY          TIME CMD</span>');
+  line(' 1338 pts/0    00:00:00 bash'); line(` ${1400+rnd(500)} pts/0    00:00:00 ps`);
+}
+function cmdFree(){
+  const m=(navigator.deviceMemory||8)*1024*1024, u=Math.floor(m*(.25+Math.random()*.2));
+  line('<span class="bright">               total        used        free</span>');
+  line(`Mem:    ${String(m).padStart(10)}  ${String(u).padStart(10)}  ${String(m-u).padStart(10)}`);
+}
+function cmdDf(){
+  line('<span class="bright">Filesystem      Size  Used Avail Use% Mounted on</span>');
+  line('/dev/sda1       40G   12G   26G  32% /'); line('tmpfs          2.0G     0  2.0G   0% /dev/shm');
+}
+function cmdCal(){
+  const d=new Date(), y=d.getFullYear(), m=d.getMonth(), first=new Date(y,m,1).getDay(), n=new Date(y,m+1,0).getDate();
+  const title=`${MONS_FULL[m]} ${y}`;
+  line(' '.repeat(Math.max(0,Math.floor((20-title.length)/2)))+title,'bright');
+  line('Su Mo Tu We Th Fr Sa','dim');
+  let r='   '.repeat(first);
+  for(let i=1;i<=n;i++){
+    r+= i===d.getDate() ? `<span class="bright">${String(i).padStart(2)}</span> ` : String(i).padStart(2)+' ';
+    if((first+i)%7===0 || i===n){ line(r.trimEnd()); r=''; }
+  }
+}
+const MONS_FULL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+
 /* ── the command table ───────────────────────────────────────────────── */
 const COMMANDS={
   ls:cmdLs, cd:cmdCd, cat:cmdCat, grep:cmdGrep,
@@ -1482,6 +1604,9 @@ const COMMANDS={
   },
   theme:cmdTheme, crt:cmdCrt, sound:cmdSound,
   neofetch:cmdNeofetch,
+  cowsay:cmdCowsay, matrix:cmdMatrix, hack:cmdHack, ping:cmdPing,
+  top:cmdTop, htop:cmdTop, ps:cmdPs, free:cmdFree, df:cmdDf, cal:cmdCal,
+  fortune:()=>line(esc(FORTUNES[rnd(FORTUNES.length)])),
   banner:()=>printBanner(),
   echo:(a,raw)=>line(esc(raw)),
   pwd:()=>line(HOMEABS()+(cwd.length?'/'+cwd.join('/'):'')),
