@@ -209,6 +209,12 @@ body{
 .line{ white-space:pre-wrap; overflow-wrap:anywhere; min-height:1.5em }
 .dim{ color:var(--dim) }
 .bright{ color:var(--bright) }
+.matrix{ color:var(--bright); opacity:.85 }
+@keyframes fxin{ from{opacity:0; transform:translateX(-8px); filter:blur(2px)} to{opacity:1; transform:none; filter:none} }
+@keyframes fxglow{ 0%,100%{text-shadow:0 0 2px var(--bright)} 50%{text-shadow:0 0 10px var(--bright),0 0 18px var(--bright)} }
+.fx{ animation:fxin .45s ease-out both }
+.hint{ color:var(--bright); animation:fxin .45s ease-out both, fxglow 1.8s ease-in-out 1s infinite }
+@media (prefers-reduced-motion:reduce){ .fx,.hint{ animation:none } }
 .err{ color:var(--err) }
 a{ color:var(--link); text-decoration:none }
 a:hover{ text-decoration:underline }
@@ -962,6 +968,7 @@ function submit(){
 
 /* ── login — name only, no password. we trust you. ──────────────────── */
 function visitorCard(){
+  let n=0; const line=(h,c)=>{ const d=window.line(h,c); d.classList.add('fx'); d.style.animationDelay=(n++*70)+'ms'; return d; };
   const nav=navigator, tz=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){return '?'}})();
   const row=(k,v)=>line(`  <span class="dim">${k.padEnd(10)}</span> ${v}`);
   line('');
@@ -978,7 +985,8 @@ function visitorCard(){
   row('cpu cores',esc(String(nav.hardwareConcurrency||'?')));
   row('online',nav.onLine?'yes':'no');
   line('');
-  line('after login try: <span data-cmd="matrix" class="bright">matrix</span> · <span data-cmd="hack" class="bright">hack</span> · <span data-cmd="top" class="bright">top</span> · <span data-cmd="cowsay hello" class="bright">cowsay</span> · <span data-cmd="fortune" class="bright">fortune</span> · <span data-cmd="ping samsesh.net" class="bright">ping</span> · <span data-cmd="cal" class="bright">cal</span> · <span data-cmd="info" class="bright">info</span>','dim');
+  line('<span data-cmd="info">&gt;&gt; type any name below to log in, then run <span class="bright">cat info.txt</span> — that\'s me, in one file</span>','hint');
+  line('after login try: <span data-cmd="matrix" class="bright">matrix</span> · <span data-cmd="hack" class="bright">hack</span> · <span data-cmd="top" class="bright">top</span> · <span data-cmd="cowsay hello" class="bright">cowsay</span> · <span data-cmd="fortune" class="bright">fortune</span> · <span data-cmd="ping samsesh.net" class="bright">ping</span> · <span data-cmd="cal" class="bright">cal</span> · <span data-cmd="tools" class="bright">tools</span> · <span data-cmd="info" class="bright">info</span>','dim');
   line('');
 }
 let cardShown=false;
@@ -1573,6 +1581,88 @@ function cmdCal(){
 }
 const MONS_FULL=['January','February','March','April','May','June','July','August','September','October','November','December'];
 
+
+/* ── useful tools — all run locally in the browser ───────────────────── */
+const hex = buf => [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+const utf8 = t => new TextEncoder().encode(t);
+async function cmdHash(a,raw){
+  const alg={md5:null,sha1:'SHA-1',sha256:'SHA-256',sha384:'SHA-384',sha512:'SHA-512'};
+  const name=(a[0]||'').toLowerCase();
+  if(!(name in alg) || name==='md5' || !raw.replace(/^\S+\s*/,'')){
+    line('usage: hash &lt;sha1|sha256|sha384|sha512&gt; &lt;text&gt;','err'); return;
+  }
+  if(!(crypto&&crypto.subtle)){ line('hash: needs a secure context (https)','err'); return; }
+  const text=raw.replace(/^\S+\s*/,'').replace(/^(["'])(.*)\1$/,'$2');
+  line(hex(await crypto.subtle.digest(alg[name],utf8(text)))+'  '+esc(name));
+}
+function cmdBase64(a,raw){
+  const dec=a[0]==='-d'||a[0]==='-D';
+  const text=(dec?raw.replace(/^\S+\s*/,''):raw).replace(/^(["'])(.*)\1$/,'$2');
+  if(!text){ line('usage: base64 [-d] &lt;text&gt;','err'); return; }
+  try{
+    if(dec) line(esc(new TextDecoder().decode(Uint8Array.from(atob(text),c=>c.charCodeAt(0)))));
+    else line(btoa(String.fromCharCode(...utf8(text))));
+  }catch(e){ line('base64: invalid input','err'); }
+}
+function cmdUuid(){
+  line(crypto.randomUUID?crypto.randomUUID():'uuid: unsupported here');
+}
+function cmdPasswd(a){
+  const n=Math.min(128,Math.max(8,parseInt(a[0],10)||20));
+  const set='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*-_=+';
+  const r=crypto.getRandomValues(new Uint32Array(n));
+  line(esc([...r].map(v=>set[v%set.length]).join('')));
+  line(`${n} chars, generated locally with crypto.getRandomValues — never leaves this tab`,'dim');
+}
+function cmdUrlenc(a,raw,dec){
+  if(!raw){ line(`usage: ${dec?'urldecode':'urlencode'} &lt;text&gt;`,'err'); return; }
+  try{ line(esc(dec?decodeURIComponent(raw):encodeURIComponent(raw))); }
+  catch(e){ line('invalid input','err'); }
+}
+function cmdJson(a,raw){
+  try{ JSON.stringify(JSON.parse(raw),null,2).split('\n').forEach(l=>line(esc(l).replace(/^( +)/,m=>'&nbsp;'.repeat(m.length)))); }
+  catch(e){ line('json: '+esc(e.message),'err'); }
+}
+function cmdJwt(a){
+  const t=(a[0]||'').split('.');
+  if(t.length<2){ line('usage: jwt &lt;token&gt; — decodes header and payload (no verification)','err'); return; }
+  try{
+    t.slice(0,2).forEach((x,i)=>{
+      const j=JSON.parse(atob(x.replace(/-/g,'+').replace(/_/g,'/')));
+      line(`<span class="dim">${i?'payload':'header '}</span> ${esc(JSON.stringify(j))}`);
+      if(j.exp) line(`<span class="dim">expires </span> ${esc(new Date(j.exp*1000).toISOString())}`);
+    });
+  }catch(e){ line('jwt: not a valid token','err'); }
+}
+function cmdCalc(a,raw){
+  const ex=raw.trim();
+  if(!ex||!/^[0-9+\-*/%().\s^]+$/.test(ex)){ line('usage: calc &lt;expression&gt; — e.g. calc (2+3)*4^2','err'); return; }
+  try{
+    const v=Function('"use strict";return ('+ex.replace(/\^/g,'**')+')')();
+    line(Number.isFinite(v)?String(v):'calc: math error','');
+  }catch(e){ line('calc: syntax error','err'); }
+}
+async function cmdMyip(){
+  line(isIP(myIP)?esc(myIP):'resolving…');
+  if(!isIP(myIP)) await resolveMyIP(), line(isIP(myIP)?esc(myIP):'myip: lookup failed (offline?)','dim');
+}
+function cmdEpoch(a){
+  const v=a[0];
+  if(!v){ line(String(Math.floor(Date.now()/1000))); return; }
+  const n=Number(v);
+  const d=Number.isFinite(n)?new Date(n<1e11?n*1000:n):new Date(raw0(a));
+  line(isNaN(d)?'epoch: unrecognised date':esc(d.toISOString())+(Number.isFinite(n)?'':'  →  '+Math.floor(d/1000)));
+}
+const raw0 = a => a.join(' ');
+function cmdTools(){
+  line('<span class="bright">built-in tools</span> <span class="dim">(everything runs locally in your browser)</span>');
+  [['hash &lt;alg&gt; &lt;text&gt;','sha1/256/384/512 digest'],['base64 [-d] &lt;text&gt;','encode / decode'],
+   ['urlencode|urldecode','percent-encoding'],['json &lt;json&gt;','pretty-print'],['jwt &lt;token&gt;','decode header + payload'],
+   ['uuid','random v4 UUID'],['passwd [len]','strong random password'],['calc &lt;expr&gt;','calculator'],
+   ['epoch [ts|date]','unix time converter'],['myip','your public IP']]
+   .forEach(r=>line('  <span class="bright">'+r[0]+'</span>'+' '.repeat(Math.max(1,26-r[0].replace(/&lt;|&gt;/g,'x').length))+'<span class="dim">'+r[1]+'</span>'));
+}
+
 /* ── the command table ───────────────────────────────────────────────── */
 const COMMANDS={
   ls:cmdLs, cd:cmdCd, cat:cmdCat, grep:cmdGrep,
@@ -1606,6 +1696,9 @@ const COMMANDS={
   neofetch:cmdNeofetch,
   cowsay:cmdCowsay, matrix:cmdMatrix, hack:cmdHack, ping:cmdPing,
   top:cmdTop, htop:cmdTop, ps:cmdPs, free:cmdFree, df:cmdDf, cal:cmdCal,
+  tools:cmdTools, hash:cmdHash, base64:cmdBase64, uuid:cmdUuid, passwd:cmdPasswd, pwgen:cmdPasswd,
+  urlencode:(a,r)=>cmdUrlenc(a,r,false), urldecode:(a,r)=>cmdUrlenc(a,r,true),
+  json:cmdJson, jwt:cmdJwt, calc:cmdCalc, bc:cmdCalc, myip:cmdMyip, epoch:cmdEpoch,
   fortune:()=>line(esc(FORTUNES[rnd(FORTUNES.length)])),
   banner:()=>printBanner(),
   echo:(a,raw)=>line(esc(raw)),
